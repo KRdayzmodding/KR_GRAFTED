@@ -97,7 +97,7 @@ From the script side `IsValidNick` is indistinguishable from a vanilla native. F
 C++ side it is an ordinary function the engine calls directly, by address. Need code on
 every frame too? That's `GRAFT_ON_TICK(dt) { ... }` — see [examples/players](examples/players/).
 Since 0.6 a plugin can live on events instead of the tick. `graft::on<E> started{&start};` declared at
-file scope subscribes for the plugin's lifetime, no `GRAFT_ON_LOAD` needed; `graft::post` runs work on the script
+file scope subscribes for the plugin's lifetime; `graft::post` runs work on the script
 thread from any thread; `graft::every` / `graft::after` start timers that run until cancelled. The host publishes
 base events (`running`, `tick`, `mission_ready`, `players_online`, `player_joined`, `player_left`) and polls the
 engine for them only while someone listens; an event nobody listens to costs one counter read. See
@@ -166,10 +166,11 @@ zero address. A complete example is in the Russian README, section
 [«Привязка к ассемблерному коду»](README.md#привязка-к-ассемблерному-коду); the reference
 is [docs/engine-access.md](docs/engine-access.md).
 
-The hooking contract is "before the engine starts its own threads". A plugin has no hook
-point for that moment yet — static initialization runs before the host introduces itself,
-and `graft::hook` refuses there — so for now hooks go in from the first tick, and only
-into functions that nothing but the game thread executes.
+The hooking contract is "before the engine starts". Hooks go in from
+`graft::on<graft::loaded> hooked{&install_hooks};` declared at file scope: the plugin entry runs it once
+the host has introduced itself, while the exe's main thread waits at its entry point until the host
+has loaded every plugin (since 0.6.1) — the engine has not run a single line yet. `GRAFT_ON_LOAD()` is
+deprecated since 0.6.1 (a build warning) and still works the same way.
 
 ## Client
 

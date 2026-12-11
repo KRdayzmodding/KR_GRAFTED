@@ -422,10 +422,11 @@ std::vector<std::string> proto_modules(const std::vector<const graft_native_desc
         &GRAFT_CAT(graft_tick_, id)};                                            \
     static void GRAFT_CAT(graft_tick_, id)(float dt)
 
-// Загрузка: место, где плагин может ставить врезки в движок (graft::hook). Зовётся из
-// graft_plugin_entry, когда хост уже представился, а движок ещё не создал потоков.
+// Устарело с 0.6.1 (предупреждение сборки): graft::on<graft::loaded> x{&fn}; вне функций —
+// тот же момент (точка входа плагина), та же очередь.
 //
-//   GRAFT_ON_LOAD() { graft::hook(&Engine_Foo, &my_foo, &g_foo); }
+//   GRAFT_ON_LOAD() { graft::hook(&Engine_Foo, &my_foo, &g_foo); }   // было
+//   graft::on<graft::loaded> hooked{[] { graft::hook(&Engine_Foo, &my_foo, &g_foo); }};   // стало
 #define GRAFT_ON_LOAD()    GRAFT_ON_LOAD_(__COUNTER__)
 #define GRAFT_ON_LOAD_(id) GRAFT_ON_LOAD__(id)
 #define GRAFT_ON_LOAD__(id)                                                    \

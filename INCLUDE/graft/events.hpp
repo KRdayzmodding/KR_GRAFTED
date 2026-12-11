@@ -41,8 +41,8 @@
 //   3. Очередь разбирает кадр в общем бюджете (`-graftBudget=<мс>`, по умолчанию 2), хотя бы одно
 //      задание за кадр. Поставленное из задания — на следующем кадре.
 //   4. Каждый вызов под своей ловушкой: упал один — остальные идут; в журнале DLL и «файл:строка».
-//   5. Подписка — объект on<E>. Объявлен в файле, вне функций, — подписка живёт, пока жив плагин,
-//      и GRAFT_ON_LOAD для неё не нужен: хосту её отдаст точка входа плагина. Полем класса или
+//   5. Подписка — объект on<E>. Объявлен в файле, вне функций, — подписка живёт, пока жив плагин:
+//      хосту её отдаст точка входа плагина. Полем класса или
 //      в функции — снимается вместе с объектом (с чужого потока — дождавшись идущего вызова).
 //      Таймер и задание объекта не требуют: живут до cancel(), срабатывания или конца плагина.
 //   6. Событие едет между DLL байтами: только тривиально копируемое, размер сверяется по имени —
@@ -77,6 +77,19 @@ void put(char (&field)[N], std::string_view s) {
     std::memcpy(field, s.data(), n);
     field[n] = '\0';
 }
+
+// ── Загрузка плагина ─────────────────────────────────────────────────────────
+// Плагин загружен: хост представился, движок ещё не начал (с хоста 0.6.1 главный поток exe ждёт
+// на точке входа, пока хост грузит плагины). Место для врезок (graft::hook), скана exe и своих
+// файлов; движок отсюда не зовут — его ещё нет.
+//   graft::on<graft::loaded> hooked{&install_hooks};
+// Не событие хоста, а исключение из правил 1, 4 и 7: зовёт точка входа плагина, на потоке
+// загрузчика, один раз, в порядке объявления и раньше остальных подписок, без ловушки, —
+// поэтому и на хосте старше 0.6. Объявлять только вне функций: после точки входа окно закрыто,
+// подписка не встанет (в журнале ошибка). Замена GRAFT_ON_LOAD.
+struct loaded {
+    static constexpr std::string_view name = "graft.loaded";
+};
 
 // ── События хоста ────────────────────────────────────────────────────────────
 // Этапы — состояния: подписавшийся позже получит их сразу (на ближайшем кадре).
@@ -330,6 +343,42 @@ public:
         slot_           = box;
         detail::subscribe(E::name.data(), static_cast<std::uint32_t>(sizeof(E)), &detail::call_handler<E, box_t>, &detail::drop_holder, new detail::holder(std::move(box)), here.text, slot_);
     }
+};
+
+namespace detail {
+// on<loaded> — в очередь точки входа плагина (client.cpp). Ложь — точка входа уже прошла: drop позван.
+bool at_entry(void (*run)(void*), void (*drop)(void*), void* ctx, const char* where);
+
+template <class F>
+void run_loaded(void* ctx) {
+    auto& fn = *static_cast<F*>(ctx);
+    if constexpr (std::invocable<F&, const loaded&>) {
+        fn(loaded{});
+    } else {
+        fn();
+    }
+}
+} // namespace detail
+
+// Загрузка — своя очередь плагина, не хост (см. loaded). Ложь — объявлен после точки входа, не сработает.
+template <>
+class on<loaded> {
+public:
+    template <class F>
+        requires std::invocable<std::decay_t<F>&, const loaded&> || std::invocable<std::decay_t<F>&>
+    on(F&& handler, std::source_location at = std::source_location::current()) {
+        using fn_t      = std::decay_t<F>;
+        const auto here = detail::where_of(at);
+        queued_         = detail::at_entry(&detail::run_loaded<fn_t>, &detail::drop_box<fn_t>, new fn_t(std::forward<F>(handler)), here.text);
+    }
+
+    on(const on&)            = delete;
+    on& operator=(const on&) = delete;
+
+    explicit operator bool() const noexcept { return queued_; }
+
+private:
+    bool queued_ = false;
 };
 
 // Источник события E: changed(true) — у темы появился подписчик, changed(false) — ушёл последний.

@@ -85,24 +85,47 @@ void capture_log(const char* line) {
     g_host_log.emplace_back(line);
 }
 
-// GRAFT_ON_LOAD зовут из graft_plugin_entry, когда хост уже представился: graft::log из
-// обработчика доходит до журнала хоста. Статический хост — плагин помнит указатель на него.
-TEST(PluginEntry, OnLoadRunsOnceTheHostHasIntroduced) {
+// on<loaded> и GRAFT_ON_LOAD зовёт graft_plugin_entry, когда хост уже представился: graft::log из
+// обработчика доходит до журнала хоста. Хост 0.5 (без полей событий) — загрузке события хоста не
+// нужны. Статический хост — плагин помнит указатель на него.
+TEST(PluginEntry, LoadedRunsOnceTheHostHasIntroducedEvenWithoutEvents) {
     const auto entry = fixture_entry();
     ASSERT_NE(entry, nullptr);
     static auto host = foreign_host(GRAFT_ABI_VERSION, GRAFT_LAYOUT_VERSION);
+    host.size        = offsetof(graft_host_api, post);
     host.log         = &capture_log;
     graft_plugin_info info{};
     EXPECT_EQ(entry(&host, &info), GRAFT_OK);
-    // Следом может быть строка «событий нет»: у этого хоста полей событий нет, а у фикстуры есть
-    // объявленная подписка. Главное — on_load позван и позван первым.
-    ASSERT_FALSE(g_host_log.empty());
-    EXPECT_EQ(g_host_log.front(), "fixture: on_load");
+    // Следом — строка «событий нет»: у фикстуры есть объявленная подписка. Главное — оба обработчика
+    // загрузки позваны по разу, первыми и в порядке объявления.
+    ASSERT_GE(g_host_log.size(), 2u);
+    EXPECT_EQ(g_host_log[0], "fixture: loaded");
+    EXPECT_EQ(g_host_log[1], "fixture: on_load");
+    EXPECT_EQ(std::ranges::count(g_host_log, std::string{"fixture: loaded"}), 1);
     EXPECT_EQ(std::ranges::count(g_host_log, std::string{"fixture: on_load"}), 1);
 }
 
+// После точки входа on<loaded> не встаёт и не зовётся, а хост слышит, где он объявлен.
+TEST(PluginEntry, LoadedDeclaredAfterEntryIsRefusedAloud) {
+    const auto entry = fixture_entry();
+    ASSERT_NE(entry, nullptr);
+    static auto host = foreign_host(GRAFT_ABI_VERSION, GRAFT_LAYOUT_VERSION);
+    host.size        = offsetof(graft_host_api, post);
+    host.log         = &capture_log;
+    graft_plugin_info info{};
+    ASSERT_EQ(entry(&host, &info), GRAFT_OK);
+    const auto late = reinterpret_cast<int (*)()>(
+        reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"SIXW_HASHMAP.grafted.dll"), "fixture_late_loaded")));
+    ASSERT_NE(late, nullptr);
+    const auto before = g_host_log.size();
+    EXPECT_EQ(late(), 1);
+    ASSERT_EQ(g_host_log.size(), before + 1);
+    EXPECT_NE(g_host_log.back().find("on<loaded>"), std::string::npos) << g_host_log.back();
+    EXPECT_NE(g_host_log.back().find("hashmap.cpp"), std::string::npos) << g_host_log.back();
+}
+
 // Хост 0.5 (ABI 7, без полей «С 0.6») плагин 0.6 принимает: события ему просто недоступны,
-// а post не течёт — замыкание отпущено. Идёт после OnLoad: on_load зовут один раз.
+// а post не течёт — замыкание отпущено. Идёт после загрузки: её обработчики зовут один раз.
 TEST(PluginEntry, AcceptsHostWithoutEventServices) {
     const auto entry = fixture_entry();
     ASSERT_NE(entry, nullptr);

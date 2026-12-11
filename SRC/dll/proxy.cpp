@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Точка входа graft-модуля: DLL под именем hid.dll рядом с exe игры. Все три бинаря —
 // DayZ_x64.exe, DayZDiag_x64.exe и DayZServer_x64.exe — импортируют hid статически,
-// поэтому наш код грузится вместе с exe: до main() и до регистрации нативов.
+// поэтому наш код грузится вместе с exe: до main() и до регистрации нативов. Главный поток
+// ждёт на точке входа exe, пока поток установки не загрузит плагины (graft/entry_hold.hpp).
 //
 // Почему hid, а не dwmapi, с которой всё начиналось:
 //   * dwmapi нет в таблице импорта ни боевого сервера, ни розничного клиента — она есть
@@ -71,8 +72,11 @@
 
 #include <windows.h>
 
+#include <atomic>
+
 #include "graft/abi.h"
 #include "graft/engine.hpp"
+#include "graft/entry_hold.hpp"
 
 // Метка «эта hid.dll — наша». По ней `graft install` отличает свой хост от чужого
 // прокси и отказывается затирать чужой.
@@ -82,19 +86,39 @@ extern "C" __declspec(dllexport) unsigned __cdecl graft_host_version() {
 
 namespace {
 
+// Загрузились таблицей импорта, а встать на точку входа не вышло — сказать об этом в журнал,
+// когда он будет: каталог журнала знает только install().
+std::atomic<bool> g_unheld{false};
+
 DWORD WINAPI Install(LPVOID) {
     graft::install();
+    if (g_unheld.load()) {
+        graft::log("! exe entry not held (unknown entry code): plugins loaded alongside the engine start");
+    }
     return 0;
+}
+
+void* exe_entry() {
+    auto* const base = reinterpret_cast<std::uint8_t*>(GetModuleHandleW(nullptr));
+    const auto* nt   = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
+    return base + nt->OptionalHeader.AddressOfEntryPoint;
 }
 
 }  // namespace
 
-BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
+BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(inst);
         // Работу делаем в отдельном потоке: в DllMain нельзя грузить библиотеки и
-        // ждать лоадер-лок.
-        CloseHandle(CreateThread(nullptr, 0, &Install, nullptr, 0, nullptr));
+        // ждать лоадер-лок. Поток пойдёт, когда загрузчик отпустит лок.
+        const HANDLE thread = CreateThread(nullptr, 0, &Install, nullptr, 0, nullptr);
+        // reserved != NULL — загрузка таблицей импорта: exe ещё не входил в свою точку входа.
+        // Встали — дескриптор закроет стоянка, когда дождётся потока.
+        const bool held = thread && reserved && graft::entry_hold::arm(exe_entry(), thread);
+        g_unheld.store(thread && reserved && !held);
+        if (thread && !held) {
+            CloseHandle(thread);
+        }
     }
     return TRUE;
 }

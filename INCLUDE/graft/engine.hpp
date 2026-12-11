@@ -215,15 +215,13 @@ hook_request hooked(F target, F detour, F* original) {
 void on_tick(void (*fn)(float));
 
 // ── Точка входа плагина ──────────────────────────────────────────────────────
-// Единственное место, где врезка безопасна (см. выше): хост уже представился, а движок ещё
-// не создал потоков и не начал компилировать скрипты. Статическая инициализация плагина
-// раньше — хоста там ещё нет и `graft::hook` откажет. Поэтому код, которому нужны
-// врезки (учёт аллокаций компилятора, подмена функции с первого вызова), заводят так:
+// Устарело с 0.6.1: врезки ставят из graft::on<graft::loaded> (graft/events.hpp) — та же
+// очередь точки входа, объявлением вне функций:
 //
-//   GRAFT_ON_LOAD() { graft::hook(&Engine_Foo, &my_foo, &g_foo); }
+//   graft::on<graft::loaded> hooked{[] { graft::hook(&Engine_Foo, &my_foo, &g_foo); }};
 //
-// Зовётся один раз на плагин, в порядке регистрации; подписка позже входа в плагин уже не
-// сработает. Не встали — хост об этом не узнает, поэтому причину пишут в `graft::log` сами.
+// GRAFT_ON_LOAD и on_load работают как прежде и стоят в той же очереди: порядок — порядок объявления.
+[[deprecated("graft::on<graft::loaded> x{&fn}; вне функций — GRAFT_ON_LOAD и on_load устарели в graft 0.6.1")]]
 void on_load(void (*fn)());
 
 namespace detail {
@@ -233,6 +231,7 @@ struct tick_binder {
 };
 
 struct load_binder {
+    [[deprecated("GRAFT_ON_LOAD устарел в graft 0.6.1: graft::on<graft::loaded> x{&fn}; вне функций")]]
     explicit load_binder(void (*fn)());
 };
 }  // namespace detail
