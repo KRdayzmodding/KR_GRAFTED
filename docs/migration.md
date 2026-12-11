@@ -15,6 +15,19 @@
 | `GRAFT_ON_LOAD() { тело }` | `graft::on<graft::loaded> имя{&функция};` вне функций, тело — в функцию без аргументов (или лямбдой) |
 | `graft::on_load(&fn)` из статика | то же объявление |
 
+### Что сделать
+
+1. Поднять тег в `CMakeLists.txt` мода:
+
+   ```cmake
+   graft_import(graft https://github.com/KRdayzmodding/KR_GRAFTED TAG v0.6.1)
+   ```
+
+2. Обновить ядро там, где запускается игра: `graft install <папка игры>`. На ядре 0.6.0
+   плагины грузятся, как прежде, — уже после создания движка.
+
+### `GRAFT_ON_LOAD` → `on<loaded>`
+
 Было:
 
 ```cpp
