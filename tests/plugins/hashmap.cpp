@@ -56,13 +56,31 @@ GRAFT_BINDINGS("1_Core") {
         .method(GRAFT_METHOD(KeyAt));
 }
 
-// Сторож GRAFT_ON_LOAD: plugin_entry_test ждёт эту строку в журнале хоста — она доходит
-// туда, только если обработчик позван ПОСЛЕ знакомства с хостом.
+// Сторож загрузки: plugin_entry_test ждёт эти строки в журнале хоста — они доходят туда, только
+// если обработчик позван ПОСЛЕ знакомства с хостом. Новый on<loaded> и устаревший GRAFT_ON_LOAD
+// стоят в одной очереди: порядок — порядок объявления.
+graft::on<graft::loaded> loaded{[] { graft::log("fixture: loaded"); }};
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
 GRAFT_ON_LOAD() {
     graft::log("fixture: on_load");
 }
 
+#pragma clang diagnostic pop
+
 }  // namespace
+
+// Объявленный после точки входа on<loaded> не встаёт: окно закрыто, хост слышит ошибку. 1 — отказал и
+// не позван, 0 — встал или позван.
+namespace {
+int g_late_runs = 0;
+} // namespace
+
+extern "C" __declspec(dllexport) int fixture_late_loaded() {
+    const graft::on<graft::loaded> late{[] { ++g_late_runs; }};
+    return !late && g_late_runs == 0 ? 1 : 0;
+}
 
 // Сторож совместимости 0.6: плагин с событиями на хосте без них не падает и не течёт —
 // post отвечает «нет», а замыкание отпущено. 1 — события есть, 0 — нет и отпущено, -1 — утекло.

@@ -82,6 +82,10 @@ add_executable(graft_tests
     # загрузчика проверяется настоящей загрузкой настоящей DLL, игра для этого не нужна.
     "${PROJECT_SOURCE_DIR}/SRC/graft/battleye.cpp"
     battleye_test.cpp
+    # Стоянка главного потока на точке входа exe — тоже код хоста: проверяется на своей точке
+    # входа той же формы, что у MSVC, в своём процессе.
+    "${PROJECT_SOURCE_DIR}/SRC/graft/entry_hold.cpp"
+    entry_hold_test.cpp
     hook_test.cpp
     # Инструмент разбора, а не часть библиотеки: watch.hpp целиком inline и в hid.dll не
     # едет. Проверяется здесь потому, что железу всё равно, чья память, — игра не нужна.

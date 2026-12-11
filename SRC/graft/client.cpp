@@ -341,13 +341,45 @@ std::vector<void (*)(float)>& pending_ticks() {
     return all;
 }
 
-// Обработчики GRAFT_ON_LOAD. Те же причины, что у pending_ticks: регистрируются
-// статическими инициализаторами, а отдать их есть кому только в graft_plugin_entry.
-std::vector<void (*)()>& pending_loads() {
-    static std::vector<void (*)()> all;
+// Обработчики on<loaded> и GRAFT_ON_LOAD — одной очередью, в порядке объявления. Те же причины,
+// что у pending_ticks: регистрируются статическими инициализаторами, а звать их есть кому только
+// в graft_plugin_entry.
+struct load_call {
+    void (*run)(void*);
+    void (*drop)(void*); // nullptr — отпускать нечего (GRAFT_ON_LOAD)
+    void*       ctx;
+    std::string where;
+};
+
+std::vector<load_call>& pending_loads() {
+    static std::vector<load_call> all;
     return all;
 }
+
+void run_plain(void* fn) {
+    reinterpret_cast<void (*)()>(fn)();
+}
 }  // namespace
+
+namespace graft::detail {
+// После точки входа окно закрыто: врезка с движком на ходу — уже гонка. Отказ вслух, а не молча.
+bool at_entry(void (*run)(void*), void (*drop)(void*), void* ctx, const char* where) {
+    if (!run) {
+        return false;
+    }
+    if (g_host) {
+        if (drop) {
+            drop(ctx);
+        }
+        g_host->log((std::string{"! "} + (graft_plugin_name_ ? graft_plugin_name_ : "plugin") + ": on<loaded> (" +
+                     (where ? where : "?") + ") объявлен после точки входа плагина и не сработает — объявлять вне функций")
+                        .c_str());
+        return false;
+    }
+    pending_loads().push_back({run, drop, ctx, where ? where : ""});
+    return true;
+}
+} // namespace graft::detail
 
 namespace graft {
 
@@ -365,12 +397,10 @@ void on_tick(void (*fn)(float)) {
     pending_ticks().push_back(fn);
 }
 
-// Копим всегда: звать обработчики есть кому только в graft_plugin_entry, а статическая
-// инициализация идёт раньше — хоста нет, graft::hook откажет. Подписка уже после входа
-// в плагин не сработает: окно, ради которого точка входа и нужна, к тому времени закрыто.
+// Устарело с 0.6.1: on<loaded>. Та же очередь — порядок с новыми объявлениями общий.
 void on_load(void (*fn)()) {
     if (fn) {
-        pending_loads().push_back(fn);
+        detail::at_entry(&run_plain, nullptr, reinterpret_cast<void*>(fn), "GRAFT_ON_LOAD");
     }
 }
 
@@ -380,7 +410,9 @@ tick_binder::tick_binder(void (*fn)(float)) {
 }
 
 load_binder::load_binder(void (*fn)()) {
-    on_load(fn);
+    if (fn) {
+        at_entry(&run_plain, nullptr, reinterpret_cast<void*>(fn), "GRAFT_ON_LOAD");
+    }
 }
 }  // namespace detail
 
@@ -457,13 +489,18 @@ extern "C" __declspec(dllexport) uint32_t __cdecl graft_plugin_entry(const graft
             }
         }
         pending_ticks().clear();
-        // GRAFT_ON_LOAD: хост представился, значит, graft::hook и graft::log теперь живые.
-        // Только при настоящем хосте — генератор объявлений (host == nullptr) движка не имеет.
-        for (void (*fn)() : pending_loads()) {
-            fn();
-        }
+        // on<loaded>: хост представился, значит, graft::hook и graft::log теперь живые. Без событий
+        // хоста — сами, поэтому и на хосте старше 0.6. Только при настоящем хосте — генератор
+        // объявлений (host == nullptr) движка не имеет.
+        std::vector<load_call> loads = std::move(pending_loads());
         pending_loads().clear();
-        // Объявленные подписки, таймеры и задания — после GRAFT_ON_LOAD: врезки встают раньше.
+        for (const load_call& l : loads) {
+            l.run(l.ctx);
+            if (l.drop) {
+                l.drop(l.ctx);
+            }
+        }
+        // Объявленные подписки, таймеры и задания — после on<loaded>: врезки встают раньше.
         graft::detail::flush_pending_events();
     }
 
