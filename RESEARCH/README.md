@@ -18,6 +18,7 @@
 | [Карта кадра](#карта-кадра-от-точки-входа-потока-до-нашего-трамплина) | путь от точки входа потока до нашего трамплина |
 | [theory/watch.md](theory/watch.md) | кто пишет в память: точка останова на запись, прямо из плагина |
 | [theory/client.md](theory/client.md) | скан на розничном клиенте и BattlEye: что замерено и чего нет |
+| [theory/proxy.md](theory/proxy.md) | куда ведут перенаправления hid.dll и почему Windows не на C: не даёт игре стартовать |
 | [dayz/ce-economy.md](dayz/ce-economy.md) | карта Central Economy DayZ: парсеры, реестры, реестр типов имя→запись, формула респавна, писец счётчиков; эксперименты reload и прямой записи |
 | [scripts/](scripts/) | IDAPython-скрипты, которыми всё выше и добыто, и [pe.py](scripts/pe.py) — то же без IDA |
 
@@ -104,4 +105,5 @@ world / mission (CreateMission)`.
 | [theory/defines.md](theory/defines.md) | откуда у препроцессора дефайны и как дописать свой |
 | [theory/watch.md](theory/watch.md) | кто пишет в эту память: аппаратная точка останова на запись |
 | [theory/client.md](theory/client.md) | клиент: скан на розничном exe, BattlEye блокирует hid.dll, когда движок грузит BEClient |
+| [theory/proxy.md](theory/proxy.md) | вход хоста: перенаправления hid.dll на `C:\Windows`, опыт со стартом процесса, замена на `GLOBALROOT` |
 | [dayz/weather.md](dayz/weather.md) | погода Enfusion: явления, песчаные бури, генератор прогнозов, синхронизация и доступ из плагина |
